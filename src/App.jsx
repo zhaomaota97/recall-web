@@ -86,15 +86,22 @@ function Main({ user, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
   const [text, setText] = useState('');
-  const [saving, setSaving] = useState(false);
   const [active, setActive] = useState(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(null);     // { text, clip? }
+  const [pending, setPending] = useState([]);   // [{ tempId, text, status:'saving'|'error', error }]
   const searchTimer = useRef(null);
+  const toastTimer = useRef(null);
+
+  const flash = (t) => {
+    setToast(t);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3500);
+  };
 
   const load = useCallback(async (q = '') => {
     setLoading(true);
     try { setClips(await api.listClips(q)); }
-    catch (e) { setToast(e.message || '加载失败'); }
+    catch (e) { flash({ text: e.message || '加载失败' }); }
     finally { setLoading(false); }
   }, []);
 
@@ -106,24 +113,56 @@ function Main({ user, onLogout }) {
     searchTimer.current = setTimeout(() => load(v.trim()), 350);
   };
 
-  const save = async () => {
-    const t = text.trim();
-    if (!t || saving) return;
-    setSaving(true);
+  // 非阻塞保存：入队 → 后台解析 → 完成则出队+置顶+可点气泡跳详情；失败标红可重试（与 app 一致）
+  const runSave = useCallback(async (tempId, raw) => {
+    setPending((q) => q.map((it) => (it.tempId === tempId ? { ...it, status: 'saving', error: undefined } : it)));
     try {
-      const clip = await api.saveClip(t);
-      setText('');
-      if (clip) { setClips((cs) => [clip, ...cs]); flash('「' + (clip.parsed?.title || '新内容') + '」'); }
-    } catch (e) { flash(e.message || '记录不成功'); }
-    finally { setSaving(false); }
+      const clip = await api.saveClip(raw);
+      setPending((q) => q.filter((it) => it.tempId !== tempId));
+      if (clip) {
+        setClips((cs) => [clip, ...cs]);
+        flash({ text: '「' + (clip.parsed?.title || '新内容') + '」已收录', clip });
+      }
+    } catch (e) {
+      setPending((q) => q.map((it) => (it.tempId === tempId ? { ...it, status: 'error', error: e.message } : it)));
+    }
+  }, []);
+
+  const save = () => {
+    const t = text.trim();
+    if (!t) return;
+    const tempId = String(Date.now()) + Math.random().toString(36).slice(2, 6);
+    setPending((q) => [{ tempId, text: t, status: 'saving' }, ...q]);
+    setText('');
+    runSave(tempId, t); // 不等待
   };
 
   const remove = async (id) => {
     try { await api.deleteClip(id); setClips((cs) => cs.filter((c) => c.id !== id)); setActive(null); }
-    catch { flash('操作失败'); }
+    catch { flash({ text: '操作失败' }); }
   };
 
-  const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 2200); };
+  // 自动嗅探剪贴板（与 app 一致的思路）：标签页获得焦点时尝试读取，有新内容且输入框为空则带入。
+  // Web 剪贴板需权限/聚焦，读不到时静默忽略。
+  useEffect(() => {
+    const KEY = 'recall_clip_seen';
+    const sniff = async () => {
+      if (document.visibilityState !== 'visible' || !navigator.clipboard?.readText) return;
+      try {
+        const t = (await navigator.clipboard.readText())?.trim();
+        if (!t) return;
+        let seen = '';
+        try { seen = localStorage.getItem(KEY) || ''; } catch { /* ignore */ }
+        if (t === seen) return;
+        try { localStorage.setItem(KEY, t); } catch { /* ignore */ }
+        setText((cur) => (cur ? cur : t)); // 仅当输入框为空时带入
+      } catch { /* 无权限/未聚焦：静默 */ }
+    };
+    window.addEventListener('focus', sniff);
+    document.addEventListener('visibilitychange', sniff);
+    sniff();
+    return () => { window.removeEventListener('focus', sniff); document.removeEventListener('visibilitychange', sniff); };
+  }, []);
 
   return (
     <div className="app">
@@ -132,25 +171,24 @@ function Main({ user, onLogout }) {
         <input className="search" placeholder="搜索标题、摘要、关键词…" value={keyword} onChange={(e) => onSearch(e.target.value)} />
         <div className="who">
           <span className="who-name">{user.username}</span>
-          <button className="btn-text" onClick={onLogout}>拂衣去</button>
+          <button className="btn-text" onClick={onLogout}>退出登录</button>
         </div>
       </header>
 
-      <div className="composer">
-        <textarea className="composer-input" placeholder="记一笔…（粘贴一段文字，自动解析收录）" value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') save(); }} />
-        <div className="composer-foot">
-          <span className="hint">⌘/Ctrl + Enter 保存</span>
-          <button className="btn-primary sm" disabled={saving || !text.trim()} onClick={save}>{saving ? '解析中…' : '保 存'}</button>
-        </div>
-      </div>
-
       <main className="list">
+        {pending.map((p) => (
+          <div key={p.tempId} className={'card pending' + (p.status === 'error' ? ' err' : '')}>
+            <div className="card-top">
+              <span className="chip">{p.status === 'error' ? '保存失败' : '解析中…'}</span>
+              {p.status === 'error' && <button className="btn-text" onClick={() => runSave(p.tempId, p.text)}>重试</button>}
+            </div>
+            <div className="card-summary">{p.text.slice(0, 80)}</div>
+          </div>
+        ))}
         {loading ? (
           <div className="empty">载入中…</div>
-        ) : clips.length === 0 ? (
-          <div className="empty">{keyword ? '没有匹配的记录' : '还没有收录。粘贴一段文字，记下第一笔。'}</div>
+        ) : clips.length === 0 && pending.length === 0 ? (
+          <div className="empty">{keyword ? '没有匹配的记录' : '还没有收录。在下方记下第一笔。'}</div>
         ) : (
           clips.map((c) => {
             const p = c.parsed || {};
@@ -168,8 +206,26 @@ function Main({ user, onLogout }) {
         )}
       </main>
 
+      <div className="composer">
+        <textarea className="composer-input" placeholder="记一笔…（粘贴一段文字，自动解析收录）" value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') save(); }} />
+        <div className="composer-foot">
+          <span className="hint">⌘/Ctrl + Enter</span>
+          <div className="composer-right">
+            {pending.length > 0 && <span className="queue-badge">{pending.length} 条处理中</span>}
+            <button className="btn-primary sm" disabled={!text.trim()} onClick={save}>存一条</button>
+          </div>
+        </div>
+      </div>
+
       {active && <Detail clip={active} onClose={() => setActive(null)} onDelete={remove} />}
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className={'toast' + (toast.clip ? ' clickable' : '')}
+          onClick={() => { if (toast.clip) { setActive(toast.clip); setToast(null); } }}>
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }
