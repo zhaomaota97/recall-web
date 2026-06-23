@@ -188,13 +188,24 @@ export default function App() {
           await logto.handleSignInCallback(window.location.href);
           const idToken = await logto.getIdToken();
           const u = await api.ssoLogin(idToken);
+          sessionStorage.removeItem('recall_consent_retry');
           window.history.replaceState({}, '', '/');
           setUser(u); setPhase('app'); return;
         } catch {
           window.history.replaceState({}, '', '/'); setPhase('auth'); return;
         }
       }
-      if (params.has('error')) { window.history.replaceState({}, '', '/'); setPhase('auth'); return; }
+      if (params.has('error')) {
+        const err = params.get('error');
+        window.history.replaceState({}, '', '/');
+        // 有会话但 recall-web 尚未授权(consent_required)：用普通流程再跳一次自动授权
+        //（第一方应用无感 302，不弹界面），授权后即可拿到 code 免登；只重试一次防循环。
+        if (err === 'consent_required' && !sessionStorage.getItem('recall_consent_retry')) {
+          sessionStorage.setItem('recall_consent_retry', '1');
+          try { await logto.signIn({ redirectUri: REDIRECT }); return; } catch { /* 落表单 */ }
+        }
+        setPhase('auth'); return; // login_required（无会话）或已重试 → 显示表单
+      }
       // 已有 recall 登录态（表单或上次 SSO）
       const existing = api.loadSession();
       if (existing) { setUser(existing); setPhase('app'); return; }
@@ -203,7 +214,7 @@ export default function App() {
       const last = Number(sessionStorage.getItem('recall_silent_ts') || 0);
       if (Date.now() - last > 8000) {
         sessionStorage.setItem('recall_silent_ts', String(Date.now()));
-        try { await logto.signIn(REDIRECT); return; } catch { /* 落到表单 */ }
+        try { await logto.signIn({ redirectUri: REDIRECT, prompt: 'none' }); return; } catch { /* 落到表单 */ }
       }
       setPhase('auth');
     })();
