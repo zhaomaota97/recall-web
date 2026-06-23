@@ -1,6 +1,6 @@
 services:
   web:
-    image: ghcr.io/zhaomaota97/recall-web:latest
+    image: crpi-5sbpw8dtxtotjjw4-vpc.cn-shanghai.personal.cr.aliyuncs.com/zhaomaota/recall-web:latest
     container_name: recall-web
     restart: unless-stopped
     ports:
