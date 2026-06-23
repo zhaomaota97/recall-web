@@ -17,6 +17,17 @@ body {
 }
 .brand { font-family: Palatino, Georgia, "Songti SC", serif; font-weight: 300; letter-spacing: 2px; margin: 0; }
 
+/* ---------- 精致滚动条 ---------- */
+* { scrollbar-width: thin; scrollbar-color: rgba(20,16,10,.18) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(20,16,10,.16); border-radius: 999px;
+  border: 3px solid transparent; background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(20,16,10,.3); background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+
 /* ---------- 通用按钮 ---------- */
 .btn-primary {
   background: var(--ink); color: #fff; border: none; cursor: pointer;
@@ -138,4 +149,7 @@ body {
   :root { --bg: #15151a; --ink: #ececec; --sub: #9a9a9a; --light: #4a4a52; --border: #26262c; --card: #1c1c22; --accent: #c98b8b; }
   .card-tag, .tag { background: #26262c; }
   .clip-prompt { background: rgba(201,139,139,.08); }
+  * { scrollbar-color: rgba(255,255,255,.16) transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border: 3px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.28); background-clip: padding-box; }
 }
