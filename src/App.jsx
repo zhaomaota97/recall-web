@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import * as api from './api';
+import { logto, REDIRECT } from './logto';
 
 const fmtDate = (ts, full = false) => {
   try {
@@ -173,9 +174,40 @@ function Main({ user, onLogout }) {
   );
 }
 
-// ───────────────────────── 根 ─────────────────────────
+// ───────────────────────── 根（混合登录：已登 Logto 则静默免登，否则显示表单）─────────────────────────
 export default function App() {
-  const [user, setUser] = useState(() => api.loadSession());
-  if (!user) return <Auth onLogin={setUser} />;
-  return <Main user={user} onLogout={() => { api.logout(); setUser(null); }} />;
+  const [phase, setPhase] = useState('checking'); // checking | auth | app
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    (async () => {
+      const params = new URLSearchParams(window.location.search);
+      // 静默 SSO 跳转回来：带 code → 换 token 进入；带 error（无会话）→ 显示表单
+      if (params.has('code') && params.has('state')) {
+        try {
+          await logto.handleSignInCallback(window.location.href);
+          const idToken = await logto.getIdToken();
+          const u = await api.ssoLogin(idToken);
+          window.history.replaceState({}, '', '/');
+          setUser(u); setPhase('app'); return;
+        } catch {
+          window.history.replaceState({}, '', '/'); setPhase('auth'); return;
+        }
+      }
+      if (params.has('error')) { window.history.replaceState({}, '', '/'); setPhase('auth'); return; }
+      // 已有 recall 登录态（表单或上次 SSO）
+      const existing = api.loadSession();
+      if (existing) { setUser(existing); setPhase('app'); return; }
+      // 静默探测一次 Logto 会话（prompt=none，不弹界面）
+      if (!sessionStorage.getItem('recall_silent_tried')) {
+        sessionStorage.setItem('recall_silent_tried', '1');
+        try { await logto.signIn(REDIRECT); return; } catch { /* 落到表单 */ }
+      }
+      setPhase('auth');
+    })();
+  }, []);
+
+  if (phase === 'checking') return <div className="splash">正在检查登录…</div>;
+  if (phase === 'auth') return <Auth onLogin={(u) => { setUser(u); setPhase('app'); }} />;
+  return <Main user={user} onLogout={() => { api.logout(); setUser(null); setPhase('auth'); }} />;
 }

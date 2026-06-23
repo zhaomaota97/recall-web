@@ -45,6 +45,12 @@ export async function login(username, password) {
   setSession(d.token, d.username);
   return { username: d.username };
 }
+// 静默 SSO：拿 Logto ID token 换 recall 自己的 session token（之后与表单登录完全一致）。
+export async function ssoLogin(idToken) {
+  const d = await req('/auth/sso', { method: 'POST', body: JSON.stringify({ idToken }) }, false);
+  setSession(d.token, d.username);
+  return { username: d.username };
+}
 export async function listClips(q = '') {
   const d = await req('/clips' + (q ? `?q=${encodeURIComponent(q)}` : ''));
   return d.clips || [];
