@@ -198,9 +198,11 @@ export default function App() {
       // 已有 recall 登录态（表单或上次 SSO）
       const existing = api.loadSession();
       if (existing) { setUser(existing); setPhase('app'); return; }
-      // 静默探测一次 Logto 会话（prompt=none，不弹界面）
-      if (!sessionStorage.getItem('recall_silent_tried')) {
-        sessionStorage.setItem('recall_silent_tried', '1');
+      // 静默探测 Logto 会话（prompt=none，不弹界面）。用时间窗防抖：8s 内不重复触发
+      // （避免来回跳转循环），超过则允许重试——这样"先在别处登录再回来"能再次探测到会话。
+      const last = Number(sessionStorage.getItem('recall_silent_ts') || 0);
+      if (Date.now() - last > 8000) {
+        sessionStorage.setItem('recall_silent_ts', String(Date.now()));
         try { await logto.signIn(REDIRECT); return; } catch { /* 落到表单 */ }
       }
       setPhase('auth');
