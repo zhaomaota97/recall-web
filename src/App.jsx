@@ -89,6 +89,7 @@ function Main({ user, onLogout }) {
   const [active, setActive] = useState(null);
   const [toast, setToast] = useState(null);     // { text, clip? }
   const [pending, setPending] = useState([]);   // [{ tempId, text, status:'saving'|'error', error }]
+  const [clipPrompt, setClipPrompt] = useState(null); // { text } 检测到的剪贴板内容（询问是否收录）
   const searchTimer = useRef(null);
   const toastTimer = useRef(null);
 
@@ -128,13 +129,16 @@ function Main({ user, onLogout }) {
     }
   }, []);
 
+  const enqueue = (t) => {
+    const tempId = String(Date.now()) + Math.random().toString(36).slice(2, 6);
+    setPending((q) => [{ tempId, text: t, status: 'saving' }, ...q]);
+    runSave(tempId, t); // 不等待
+  };
   const save = () => {
     const t = text.trim();
     if (!t) return;
-    const tempId = String(Date.now()) + Math.random().toString(36).slice(2, 6);
-    setPending((q) => [{ tempId, text: t, status: 'saving' }, ...q]);
     setText('');
-    runSave(tempId, t); // 不等待
+    enqueue(t);
   };
 
   const remove = async (id) => {
@@ -155,7 +159,7 @@ function Main({ user, onLogout }) {
         try { seen = localStorage.getItem(KEY) || ''; } catch { /* ignore */ }
         if (t === seen) return;
         try { localStorage.setItem(KEY, t); } catch { /* ignore */ }
-        setText((cur) => (cur ? cur : t)); // 仅当输入框为空时带入
+        setClipPrompt({ text: t }); // 弹询问条，不塞输入框
       } catch { /* 无权限/未聚焦：静默 */ }
     };
     window.addEventListener('focus', sniff);
@@ -175,44 +179,61 @@ function Main({ user, onLogout }) {
         </div>
       </header>
 
-      <main className="list">
-        {pending.map((p) => (
-          <div key={p.tempId} className={'card pending' + (p.status === 'error' ? ' err' : '')}>
-            <div className="card-top">
-              <span className="chip">{p.status === 'error' ? '保存失败' : '解析中…'}</span>
-              {p.status === 'error' && <button className="btn-text" onClick={() => runSave(p.tempId, p.text)}>重试</button>}
+      <main className="feed">
+        {clipPrompt && (
+          <div className="clip-prompt">
+            <div className="clip-prompt-body">
+              <span className="clip-prompt-label">检测到剪贴板内容</span>
+              <span className="clip-prompt-text">{clipPrompt.text.slice(0, 140)}</span>
             </div>
-            <div className="card-summary">{p.text.slice(0, 80)}</div>
+            <div className="clip-prompt-actions">
+              <button className="btn-primary sm" onClick={() => { enqueue(clipPrompt.text); setClipPrompt(null); }}>存一条</button>
+              <button className="btn-text" onClick={() => setClipPrompt(null)}>忽略</button>
+            </div>
           </div>
-        ))}
+        )}
+
         {loading ? (
           <div className="empty">载入中…</div>
         ) : clips.length === 0 && pending.length === 0 ? (
           <div className="empty">{keyword ? '没有匹配的记录' : '还没有收录。在下方记下第一笔。'}</div>
         ) : (
-          clips.map((c) => {
-            const p = c.parsed || {};
-            return (
-              <div key={c.id} className="card" onClick={() => setActive(c)}>
+          <div className="grid">
+            {pending.map((p) => (
+              <div key={p.tempId} className={'card pending' + (p.status === 'error' ? ' err' : '')}>
                 <div className="card-top">
-                  <span className="chip">{p.type || '未卜'}</span>
-                  <span className="card-date">{fmtDate(c.created_at)}</span>
+                  <span className="chip">{p.status === 'error' ? '保存失败' : '解析中…'}</span>
+                  {p.status === 'error' && <button className="btn-text" onClick={() => runSave(p.tempId, p.text)}>重试</button>}
                 </div>
-                <div className="card-title">{p.title || '无题'}</div>
-                <div className="card-summary">{p.summary || '…'}</div>
+                <div className="card-summary">{p.text.slice(0, 90)}</div>
               </div>
-            );
-          })
+            ))}
+            {clips.map((c) => {
+              const p = c.parsed || {};
+              return (
+                <div key={c.id} className="card" onClick={() => setActive(c)}>
+                  <div className="card-top">
+                    <span className="chip">{p.type || '未卜'}</span>
+                    <span className="card-date">{fmtDate(c.created_at)}</span>
+                  </div>
+                  <div className="card-title">{p.title || '无题'}</div>
+                  {!!p.summary && <div className="card-summary">{p.summary}</div>}
+                  {!!(p.keywords && p.keywords.length) && (
+                    <div className="card-tags">{p.keywords.slice(0, 4).map((k, i) => <span key={i} className="card-tag">{k}</span>)}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </main>
 
       <div className="composer">
-        <textarea className="composer-input" placeholder="记一笔…（粘贴一段文字，自动解析收录）" value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') save(); }} />
-        <div className="composer-foot">
-          <span className="hint">⌘/Ctrl + Enter</span>
-          <div className="composer-right">
+        <div className="composer-bar">
+          <textarea className="composer-input" placeholder="记一笔…（粘贴一段文字，自动解析收录）" value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') save(); }} />
+          <div className="composer-actions">
             {pending.length > 0 && <span className="queue-badge">{pending.length} 条处理中</span>}
             <button className="btn-primary sm" disabled={!text.trim()} onClick={save}>存一条</button>
           </div>
