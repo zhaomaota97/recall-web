@@ -92,6 +92,19 @@ function Main({ user, onLogout }) {
   const [clipPrompt, setClipPrompt] = useState(null); // { text } 检测到的剪贴板内容（询问是否收录）
   const searchTimer = useRef(null);
   const toastTimer = useRef(null);
+  const feedRef = useRef(null);
+  const [cols, setCols] = useState(3); // 瀑布流列数，按容器宽度自适应
+
+  // 按容器宽度计算列数（目标列宽 ~250px）
+  useEffect(() => {
+    const el = feedRef.current;
+    if (!el) return;
+    const compute = () => setCols(Math.max(1, Math.min(5, Math.floor(el.clientWidth / 250))));
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const flash = (t) => {
     setToast(t);
@@ -179,7 +192,7 @@ function Main({ user, onLogout }) {
         </div>
       </header>
 
-      <main className="feed">
+      <main className="feed" ref={feedRef}>
         {clipPrompt && (
           <div className="clip-prompt">
             <div className="clip-prompt-body">
@@ -198,19 +211,21 @@ function Main({ user, onLogout }) {
         ) : clips.length === 0 && pending.length === 0 ? (
           <div className="empty">{keyword ? '没有匹配的记录' : '还没有收录。在下方记下第一笔。'}</div>
         ) : (
-          <div className="grid">
-            {pending.map((p) => (
-              <div key={p.tempId} className={'card pending' + (p.status === 'error' ? ' err' : '')}>
+          (() => {
+            // 队列在前 + 收录卡片，轮询分配到各列：阅读顺序左→右、余数靠左、内容高度不一形成参差
+            const items = [];
+            pending.forEach((p) => items.push(
+              <div key={'p-' + p.tempId} className={'card pending' + (p.status === 'error' ? ' err' : '')}>
                 <div className="card-top">
                   <span className="chip">{p.status === 'error' ? '保存失败' : '解析中…'}</span>
                   {p.status === 'error' && <button className="btn-text" onClick={() => runSave(p.tempId, p.text)}>重试</button>}
                 </div>
                 <div className="card-summary">{p.text.slice(0, 90)}</div>
-              </div>
-            ))}
-            {clips.map((c) => {
+              </div>,
+            ));
+            clips.forEach((c) => {
               const p = c.parsed || {};
-              return (
+              items.push(
                 <div key={c.id} className="card" onClick={() => setActive(c)}>
                   <div className="card-top">
                     <span className="chip">{p.type || '未卜'}</span>
@@ -221,16 +236,29 @@ function Main({ user, onLogout }) {
                   {!!(p.keywords && p.keywords.length) && (
                     <div className="card-tags">{p.keywords.slice(0, 4).map((k, i) => <span key={i} className="card-tag">{k}</span>)}</div>
                   )}
-                </div>
+                </div>,
               );
-            })}
-          </div>
+            });
+            const columns = Array.from({ length: cols }, () => []);
+            items.forEach((node, i) => columns[i % cols].push(node));
+            return (
+              <div className="grid">
+                {columns.map((col, ci) => <div className="grid-col" key={ci}>{col}</div>)}
+              </div>
+            );
+          })()
         )}
       </main>
 
       <div className="composer">
+        {toast && (
+          <div className={'toast' + (toast.clip ? ' clickable' : '')}
+            onClick={() => { if (toast.clip) { setActive(toast.clip); setToast(null); } }}>
+            {toast.text}
+          </div>
+        )}
         <div className="composer-bar">
-          <textarea className="composer-input" placeholder="记一笔…（粘贴一段文字，自动解析收录）" value={text}
+          <textarea className="composer-input" placeholder="看过的会忘，留着的不会" value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') save(); }} />
           <div className="composer-actions">
@@ -241,12 +269,6 @@ function Main({ user, onLogout }) {
       </div>
 
       {active && <Detail clip={active} onClose={() => setActive(null)} onDelete={remove} />}
-      {toast && (
-        <div className={'toast' + (toast.clip ? ' clickable' : '')}
-          onClick={() => { if (toast.clip) { setActive(toast.clip); setToast(null); } }}>
-          {toast.text}
-        </div>
-      )}
     </div>
   );
 }
