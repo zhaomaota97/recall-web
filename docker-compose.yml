@@ -1,0 +1,7 @@
+services:
+  web:
+    image: ghcr.io/zhaomaota97/recall-web:latest
+    container_name: recall-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8087:80"
