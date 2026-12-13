@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import * as api from './api';
-import { logto, REDIRECT } from './logto';
+import { logto, REDIRECT, API_RESOURCE } from './logto';
 
 const fmtDate = (ts, full = false) => {
   try {
