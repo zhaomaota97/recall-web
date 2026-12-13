@@ -153,3 +153,5 @@ body {
   ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border: 3px solid transparent; background-clip: padding-box; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.28); background-clip: padding-box; }
 }
+
+.auth-hint { text-align: center; margin-top: 14px; font-size: 12px; opacity: .55; }

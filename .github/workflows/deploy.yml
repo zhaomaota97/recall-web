@@ -1,76 +1,19 @@
-name: Build and Deploy
+name: deploy
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+# recall 网页版：静态站，登录走 Logto PKCE，数据走 recall-api
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Log in to Aliyun ACR
-        uses: docker/login-action@v3
-        with:
-          registry: crpi-5sbpw8dtxtotjjw4.cn-shanghai.personal.cr.aliyuncs.com
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
-      - name: Build & push image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/zhaomaota97/recall-web:latest
-            ghcr.io/zhaomaota97/recall-web:${{ github.sha }}
-            crpi-5sbpw8dtxtotjjw4.cn-shanghai.personal.cr.aliyuncs.com/zhaomaota/recall-web:latest
-
   deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: Copy compose to ECS
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.ECS_HOST }}
-          username: ${{ secrets.ECS_USER }}
-          key: ${{ secrets.ECS_SSH_KEY }}
-          source: docker-compose.yml
-          target: /opt/recall-web
-      - name: Pull & restart on ECS, ensure Caddy route
-        uses: appleboy/ssh-action@v1.2.0
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
-        with:
-          host: ${{ secrets.ECS_HOST }}
-          username: ${{ secrets.ECS_USER }}
-          key: ${{ secrets.ECS_SSH_KEY }}
-          envs: GHCR_TOKEN,GHCR_USER
-          # 国内 ECS 从 ghcr.io 拉镜像较慢，放宽超时
-          command_timeout: 30m
-          script: |
-            set -e
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-            cd /opt/recall-web
-            docker compose pull
-            docker compose up -d
-            docker image prune -f
-            if ! grep -q "recall.focus.beer" /opt/edge/Caddyfile; then
-              printf '\nrecall.focus.beer {\n    reverse_proxy 127.0.0.1:8087\n}\n' >> /opt/edge/Caddyfile
-              docker exec caddy caddy reload --config /etc/caddy/Caddyfile
-            fi
+    uses: zhaomaota97/focus-infra/.github/workflows/deploy-app.yml@v2
+    with:
+      app: recall-web
+      type: static
+      domain: recall.focus.beer
+      build_command: npm ci --no-audit --no-fund && npm run build
+      dist_dir: dist
+      node_version: '22'
+    secrets: inherit

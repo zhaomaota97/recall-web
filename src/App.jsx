@@ -9,24 +9,17 @@ const fmtDate = (ts, full = false) => {
   } catch { return ''; }
 };
 
-// ───────────────────────── 登录 / 注册 ─────────────────────────
+// ───────────────────────── 登录（Logto 统一账号）─────────────────────────
 function Auth({ onLogin }) {
-  const [mode, setMode] = useState('login');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
 
   const submit = async () => {
-    const u = username.trim();
-    if (!u || !password) { setErr('请填写用户名与密码'); return; }
-    if (mode === 'register' && password.length < 8) { setErr('密码需至少 8 位'); return; }
     setBusy(true); setErr('');
     try {
-      const user = mode === 'login' ? await api.login(u, password) : await api.register(u, password);
-      onLogin(user);
+      await logto.signIn({ redirectUri: REDIRECT });
     } catch (e) {
-      setErr(e.message || (mode === 'login' ? '用户名或密码有误' : '注册失败'));
+      setErr(e.message || '打开登录页失败');
       setBusy(false);
     }
   };
@@ -36,20 +29,13 @@ function Auth({ onLogin }) {
       <div className="auth-card">
         <div className="auth-header">
           <h1 className="brand">Recall</h1>
-          <p className="auth-sub">{mode === 'login' ? '读过的会忘，留着的不会。' : '初次见面，请多关照。'}</p>
+          <p className="auth-sub">读过的会忘，留着的不会。</p>
         </div>
-        <input className="line-input" placeholder="用户名" value={username} autoCapitalize="none"
-          onChange={(e) => setUsername(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-        <input className="line-input" type="password" placeholder="密码" value={password}
-          onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
         <div className="err">{err}</div>
         <button className="btn-primary" disabled={busy} onClick={submit}>
-          {busy ? '…' : mode === 'login' ? '登 入' : '注 册'}
+          {busy ? '正在打开登录页…' : '登 入'}
         </button>
-        <button className="btn-toggle" disabled={busy}
-          onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setErr(''); }}>
-          {mode === 'login' ? '没有账号？去注册' : '已有账号？去登入'}
-        </button>
+        <p className="auth-hint">与 focus.beer 其他应用共用同一套账号</p>
       </div>
     </div>
   );
@@ -273,7 +259,7 @@ function Main({ user, onLogout }) {
   );
 }
 
-// ───────────────────────── 根（混合登录：已登 Logto 则静默免登，否则显示表单）─────────────────────────
+// ───────────────────────── 根（Logto PKCE：未登录显示登录页，登录后进主界面）─────────────────────────
 export default function App() {
   const [phase, setPhase] = useState('checking'); // checking | auth | app
   const [user, setUser] = useState(null);
@@ -281,39 +267,26 @@ export default function App() {
   useEffect(() => {
     (async () => {
       const params = new URLSearchParams(window.location.search);
-      // 静默 SSO 跳转回来：带 code → 换 token 进入；带 error（无会话）→ 显示表单
-      if (params.has('code') && params.has('state')) {
-        try {
+      const onCallback = window.location.pathname === '/callback' || (params.has('code') && params.has('state'));
+
+      try {
+        if (onCallback) {
           await logto.handleSignInCallback(window.location.href);
-          const idToken = await logto.getIdToken();
-          const u = await api.ssoLogin(idToken);
-          sessionStorage.removeItem('recall_consent_retry');
           window.history.replaceState({}, '', '/');
-          setUser(u); setPhase('app'); return;
-        } catch {
-          window.history.replaceState({}, '', '/'); setPhase('auth'); return;
+        } else if (params.has('error')) {
+          window.history.replaceState({}, '', '/');
         }
-      }
-      if (params.has('error')) {
-        const err = params.get('error');
-        window.history.replaceState({}, '', '/');
-        // 有会话但 recall-web 尚未授权(consent_required)：用普通流程再跳一次自动授权
-        //（第一方应用无感 302，不弹界面），授权后即可拿到 code 免登；只重试一次防循环。
-        if (err === 'consent_required' && !sessionStorage.getItem('recall_consent_retry')) {
-          sessionStorage.setItem('recall_consent_retry', '1');
-          try { await logto.signIn({ redirectUri: REDIRECT }); return; } catch { /* 落表单 */ }
+
+        if (logto.isAuthenticated()) {
+          // 预热一次 access token（resource scoped），失败就当未登录
+          await logto.getAccessToken(API_RESOURCE);
+          const claims = await logto.getIdTokenClaims().catch(() => ({}));
+          setUser({ username: claims?.name || claims?.username || claims?.email || '已登录' });
+          setPhase('app');
+          return;
         }
-        setPhase('auth'); return; // login_required（无会话）或已重试 → 显示表单
-      }
-      // 已有 recall 登录态（表单或上次 SSO）
-      const existing = api.loadSession();
-      if (existing) { setUser(existing); setPhase('app'); return; }
-      // 静默探测 Logto 会话（prompt=none，不弹界面）。用时间窗防抖：8s 内不重复触发
-      // （避免来回跳转循环），超过则允许重试——这样"先在别处登录再回来"能再次探测到会话。
-      const last = Number(sessionStorage.getItem('recall_silent_ts') || 0);
-      if (Date.now() - last > 8000) {
-        sessionStorage.setItem('recall_silent_ts', String(Date.now()));
-        try { await logto.signIn({ redirectUri: REDIRECT, prompt: 'none' }); return; } catch { /* 落到表单 */ }
+      } catch (e) {
+        console.warn('登录态检查失败：', e?.message || e);
       }
       setPhase('auth');
     })();
@@ -321,5 +294,14 @@ export default function App() {
 
   if (phase === 'checking') return <div className="splash">正在检查登录…</div>;
   if (phase === 'auth') return <Auth onLogin={(u) => { setUser(u); setPhase('app'); }} />;
-  return <Main user={user} onLogout={() => { api.logout(); setUser(null); setPhase('auth'); }} />;
+  return (
+    <Main
+      user={user}
+      onLogout={async () => {
+        try { await logto.signOut(REDIRECT); } catch { /* 忽略 */ }
+        setUser(null);
+        setPhase('auth');
+      }}
+    />
+  );
 }
