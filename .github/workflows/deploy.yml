@@ -13,7 +13,7 @@ jobs:
       app: recall-web
       type: static
       domain: recall.focus.beer
-      build_command: npm ci --no-audit --no-fund && npm run build
+      build_command: CDN_BASE=https://static-recall.focus.beer npm ci --no-audit --no-fund && CDN_BASE=https://static-recall.focus.beer npm run build
       dist_dir: dist
       node_version: '22'
     secrets: inherit
