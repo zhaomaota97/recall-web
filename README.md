@@ -10,10 +10,13 @@
 </p>
 
 <p align="center">
-  <img alt="lang" src="https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=black" />
+  <a href="https://github.com/zhaomaota97/recall-web/actions/workflows/deploy.yml"><img alt="ci" src="https://github.com/zhaomaota97/recall-web/actions/workflows/deploy.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/zhaomaota97/recall-web/commits/main"><img alt="last commit" src="https://img.shields.io/github/last-commit/zhaomaota97/recall-web?color=3da639" /></a>
+  <img alt="stack" src="https://img.shields.io/badge/stack-React-1f3a5f" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3da639" />
-  <img alt="deploy" src="https://img.shields.io/badge/deploy-CDN%20%2B%20static-informational" />
-  <img alt="ecosystem" src="https://img.shields.io/badge/eco-Focus%20Suite-6f42c1" />
+  <img alt="deploy" src="https://img.shields.io/badge/deploy-static%20%2B%20CDN-2496ed" />
+  <a href="https://github.com/zhaomaota97/focus-infra/blob/main/docs/ECOSYSTEM.md"><img alt="ecosystem" src="https://img.shields.io/badge/eco-Focus%20Suite-6f42c1" /></a>
+  <a href="https://github.com/zhaomaota97/recall-web/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/zhaomaota97/recall-web?style=social" /></a>
 </p>
 
 > **本仓库是 [Focus 生态](https://github.com/zhaomaota97/focus-infra/blob/main/docs/ECOSYSTEM.md) 的一部分**：
@@ -65,6 +68,17 @@
 - **键盘优先** `Ctrl/Cmd + Enter` 提交，搜索框常驻，Toast 3.5 秒自动消失。
 - **亮 / 暗主题**纯 CSS 变量 + `@media (prefers-color-scheme: dark)`，跟随系统，没有主题切换器。
 - **零 UI 框架**没有 Antd/MUI/Tailwind，144 行 `styles.css` 手写；主色是低饱和的赭红 `#8c4a4a`，字体栈优先 `PingFang SC` / `Microsoft YaHei`，标题用 `Palatino` 衬线做区分。
+
+---
+
+## 🖼 界面预览
+
+> 真实截图（从线上环境抓取，非示意稿）。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/zhaomaota97/focus-infra/main/docs/assets/shots/shot-recall-login.png" alt="登录入口（统一账号）" width="100%" />
+</p>
+<p align="center"><sub>登录入口（统一账号）</sub></p>
 
 ---
 
